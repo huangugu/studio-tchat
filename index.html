@@ -1,0 +1,1380 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Studio Tchat : simulateur de messagerie pour vidéo</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { background:#0f1419; color:#e6e9ec; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .panel { background:#182028; border:1px solid #26323d; border-radius:14px; padding:18px; }
+  .panel h2 { font-size:.8rem; letter-spacing:.08em; text-transform:uppercase; color:#7fd1b9; font-weight:700; margin-bottom:12px; }
+  label.lbl { display:block; font-size:.75rem; color:#9aa8b4; margin-bottom:4px; }
+  .inp { width:100%; background:#0f1419; border:1px solid #2c3a46; border-radius:8px; padding:7px 10px; color:#e6e9ec; font-size:.875rem; }
+  .inp:focus { outline:2px solid #25d366; outline-offset:0; border-color:transparent; }
+  .btn { border-radius:8px; padding:7px 12px; font-size:.85rem; font-weight:600; background:#26323d; color:#e6e9ec; transition:background .15s; }
+  .btn:hover:not(:disabled) { background:#31414f; }
+  .btn:disabled { opacity:.45; cursor:not-allowed; }
+  .btn-main { background:#25d366; color:#06281a; }
+  .btn-main:hover:not(:disabled) { background:#3be07a; }
+  .btn-warn { background:#3a2226; color:#ff9aa5; }
+  .btn-ico { padding:4px 8px; min-width:30px; }
+  .msg-card { background:#0f1419; border:1px solid #26323d; border-left-width:4px; border-radius:10px; padding:10px; }
+  .msg-card.s-out { border-left-color:#25d366; }
+  .msg-card.s-in { border-left-color:#8fa3b3; }
+  .msg-card.target { box-shadow:0 0 0 2px #25d36655; }
+  .emo { font-size:1.35rem; line-height:1; padding:5px; border-radius:6px; }
+  .emo:hover { background:#26323d; }
+  .tab { padding:5px 10px; border-radius:999px; font-size:.78rem; background:#0f1419; color:#9aa8b4; border:1px solid #26323d; }
+  .tab.on { background:#25d366; color:#06281a; border-color:#25d366; font-weight:700; }
+  #stage { background:repeating-conic-gradient(#1c252d 0% 25%, #182028 0% 50%) 0 0/20px 20px; border-radius:14px; }
+  canvas#cv { height:auto; max-height:72vh; max-width:100%; width:auto; display:block; margin:0 auto; border-radius:10px; box-shadow:0 10px 40px #0008; }
+  input[type=range] { accent-color:#25d366; }
+  .spin { width:16px; height:16px; border:2px solid #06281a55; border-top-color:#06281a; border-radius:50%; animation:sp .7s linear infinite; display:inline-block; vertical-align:-3px; margin-right:6px; }
+  @keyframes sp { to { transform:rotate(360deg); } }
+  .avatar-prev { width:44px; height:44px; border-radius:50%; object-fit:cover; background:#26323d; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:.9rem; flex:none; overflow:hidden; }
+</style>
+</head>
+<body class="min-h-screen">
+
+<header class="px-5 py-4 border-b border-[#26323d] flex flex-wrap items-center gap-3">
+  <div class="w-9 h-9 rounded-xl bg-[#25d366] flex items-center justify-center text-xl">💬</div>
+  <div>
+    <h1 class="text-lg font-bold leading-tight">Studio Tchat</h1>
+    <p class="text-xs text-[#9aa8b4]">Simulateur de messagerie pour courts-métrages et BD animées, export MP4</p>
+  </div>
+  <div class="ml-auto text-xs text-[#9aa8b4]" id="saveState">Sauvegarde automatique dans ce navigateur</div>
+</header>
+
+<main class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_minmax(360px,520px)] gap-5 p-5 items-start">
+
+  <!-- ================= COLONNE GAUCHE ================= -->
+  <div class="space-y-5 min-w-0">
+
+    <!-- 1. API -->
+    <section class="panel">
+      <h2>1. Configuration de l'API IA</h2>
+      <div class="grid sm:grid-cols-2 gap-3">
+        <div>
+          <label class="lbl" for="provider">Fournisseur</label>
+          <select id="provider" class="inp">
+            <option value="gemini">Google AI Studio (Gemini)</option>
+            <option value="groq">Groq (clé en gsk_)</option>
+            <option value="grok">Grok (xAI, clé en xai-)</option>
+            <option value="custom">API personnalisée / compatible OpenAI</option>
+          </select>
+        </div>
+        <div>
+          <label class="lbl" for="apiKey">Clé API <span id="keyHint" class="text-[#5f6f7c]"></span></label>
+          <div class="flex gap-2">
+            <input id="apiKey" type="password" class="inp" autocomplete="off" spellcheck="false" placeholder="Collez votre clé ici">
+            <button id="toggleKey" class="btn btn-ico" type="button" title="Afficher ou masquer la clé">👁</button>
+          </div>
+        </div>
+        <div id="modelWrap">
+          <label class="lbl" for="model">Modèle <span id="modelStatus" class="text-[#7fd1b9]"></span></label>
+          <div class="flex gap-2">
+            <select id="modelSel" class="inp hidden" aria-label="Modèle détecté"></select>
+            <input id="model" class="inp" list="modelList" spellcheck="false" placeholder="Nom du modèle">
+            <button id="detectBtn" class="btn btn-ico" type="button" title="Détecter à nouveau les modèles disponibles avec cette clé">🔄</button>
+          </div>
+          <datalist id="modelList"></datalist>
+        </div>
+        <div id="urlWrap" class="hidden">
+          <label class="lbl" for="customUrl">URL de l'endpoint</label>
+          <input id="customUrl" class="inp" spellcheck="false" placeholder="https://.../v1/chat/completions">
+        </div>
+      </div>
+      <p class="text-xs text-[#7b8a96] mt-3">La clé reste dans le stockage local de ce navigateur et n'est envoyée qu'au fournisseur choisi.</p>
+    </section>
+
+    <!-- 2. Personnages et scénario -->
+    <section class="panel">
+      <h2>2. Personnages et scénario</h2>
+      <div class="grid md:grid-cols-2 gap-4">
+        <div class="rounded-xl border border-[#26323d] p-3" style="border-left:4px solid #25d366">
+          <div class="text-sm font-semibold mb-2">Personnage 1 <span class="text-xs font-normal text-[#9aa8b4]">(expéditeur, bulles à droite)</span></div>
+          <div class="flex gap-3 items-center mb-2">
+            <div class="avatar-prev" id="av1prev"></div>
+            <div class="flex gap-2 flex-wrap">
+              <label class="btn cursor-pointer">Importer un avatar<input type="file" accept="image/*" class="hidden" id="av1file"></label>
+              <button class="btn btn-warn" id="av1clear" type="button">Retirer</button>
+            </div>
+          </div>
+          <label class="lbl" for="p1name">Nom</label>
+          <input id="p1name" class="inp mb-2">
+          <label class="lbl" for="p1status">Statut</label>
+          <input id="p1status" class="inp" placeholder="en ligne">
+        </div>
+        <div class="rounded-xl border border-[#26323d] p-3" style="border-left:4px solid #8fa3b3">
+          <div class="text-sm font-semibold mb-2">Personnage 2 <span class="text-xs font-normal text-[#9aa8b4]">(destinataire, bulles à gauche)</span></div>
+          <div class="flex gap-3 items-center mb-2">
+            <div class="avatar-prev" id="av2prev"></div>
+            <div class="flex gap-2 flex-wrap">
+              <label class="btn cursor-pointer">Importer un avatar<input type="file" accept="image/*" class="hidden" id="av2file"></label>
+              <button class="btn btn-warn" id="av2clear" type="button">Retirer</button>
+            </div>
+          </div>
+          <label class="lbl" for="p2name">Nom</label>
+          <input id="p2name" class="inp mb-2">
+          <label class="lbl" for="p2status">Statut</label>
+          <input id="p2status" class="inp" placeholder="en ligne">
+        </div>
+      </div>
+
+      <div class="mt-4">
+        <label class="lbl" for="scenario">Thème / scénario de la discussion (contexte, ton, langue, rebondissement)</label>
+        <textarea id="scenario" rows="3" class="inp"></textarea>
+      </div>
+      <div class="grid sm:grid-cols-2 gap-3 mt-3">
+        <div>
+          <label class="lbl" for="emojiLevel">Usage des émoticones</label>
+          <select id="emojiLevel" class="inp">
+            <option value="none">Aucun</option>
+            <option value="moderate">Modéré / naturel</option>
+            <option value="expressive">Expressif / fréquent</option>
+            <option value="only">Messages composés uniquement d'émoticones</option>
+          </select>
+        </div>
+        <div>
+          <label class="lbl" for="count">Nombre de messages : <b id="countVal" class="text-white"></b></label>
+          <input id="count" type="range" min="4" max="20" step="1" class="w-full mt-2">
+        </div>
+      </div>
+      <div class="mt-4 flex flex-wrap items-center gap-3">
+        <button id="genBtn" class="btn btn-main px-5 py-2.5" type="button">✨ Générer le dialogue par IA</button>
+        <span class="text-xs text-[#7b8a96]">Sans clé API, vous pouvez tout écrire à la main dans l'éditeur ci-dessous.</span>
+      </div>
+      <div id="alert" class="hidden mt-3 rounded-lg border border-[#7a2c35] bg-[#2a1519] text-[#ffb3bb] text-sm p-3 flex gap-3" role="alert">
+        <div class="flex-1"><b id="alertTitle"></b><div id="alertMsg" class="mt-1 text-[#f0c9cd] break-words"></div></div>
+        <button id="alertClose" class="btn btn-ico self-start" type="button" title="Fermer">✕</button>
+      </div>
+    </section>
+
+    <!-- 3. Editeur -->
+    <section class="panel">
+      <div class="flex flex-wrap items-center gap-2 mb-3">
+        <h2 style="margin:0">3. Éditeur de la conversation</h2>
+        <span class="text-xs text-[#9aa8b4]" id="msgCount"></span>
+        <div class="ml-auto flex gap-2">
+          <button id="addP1" class="btn" type="button">+ Message P1</button>
+          <button id="addP2" class="btn" type="button">+ Message P2</button>
+          <button id="clearAll" class="btn btn-warn" type="button">Tout vider</button>
+        </div>
+      </div>
+      <div id="editor" class="space-y-2"></div>
+      <p id="emptyEditor" class="hidden text-sm text-[#7b8a96] py-6 text-center">Aucun message. Ajoutez-en un à la main ou lancez la génération par IA.</p>
+
+      <!-- Sélecteur d'émoticones -->
+      <div class="mt-5 rounded-xl border border-[#26323d] p-3">
+        <div class="flex flex-wrap items-center gap-2 mb-2">
+          <span class="text-sm font-semibold">Émoticones</span>
+          <span class="text-xs text-[#9aa8b4]">Cible : <b id="targetLbl" class="text-[#7fd1b9]"></b></span>
+        </div>
+        <div class="flex flex-wrap gap-2 mb-2" id="emoTabs"></div>
+        <div id="emoGrid" class="flex flex-wrap gap-0.5 max-h-40 overflow-y-auto"></div>
+        <div class="mt-3 pt-3 border-t border-[#26323d]">
+          <label class="lbl" for="quickText">Message rapide (émoticones seuls ou texte court)</label>
+          <div class="flex flex-wrap gap-2">
+            <input id="quickText" class="inp flex-1 min-w-[160px] text-lg" placeholder="Cliquez des émoticones ou tapez ici">
+            <select id="quickSender" class="inp" style="width:auto"></select>
+            <button id="quickSend" class="btn btn-main" type="button">Ajouter</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ================= COLONNE DROITE ================= -->
+  <div class="space-y-5 xl:sticky xl:top-5 min-w-0">
+
+    <section class="panel">
+      <h2>5. Prévisualisation</h2>
+      <div id="stage" class="p-3">
+        <canvas id="cv" width="1080" height="1920"></canvas>
+      </div>
+      <div class="mt-3 flex items-center gap-2">
+        <button id="playBtn" class="btn btn-main" type="button">▶ Lecture</button>
+        <button id="pauseBtn" class="btn" type="button">⏸ Pause</button>
+        <button id="restartBtn" class="btn" type="button">⏮ Recommencer</button>
+        <span id="timeLbl" class="ml-auto text-xs tabular-nums text-[#9aa8b4]">0:00 / 0:00</span>
+      </div>
+      <input id="seek" type="range" min="0" max="1000" value="0" class="w-full mt-2" aria-label="Progression">
+    </section>
+
+    <section class="panel">
+      <h2>4. Apparence</h2>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="lbl" for="theme">Thème visuel</label>
+          <select id="theme" class="inp">
+            <option value="light">Mode clair (classique)</option>
+            <option value="dark">Mode sombre</option>
+            <option value="green">Fond vert #00FF00 (incrustation)</option>
+            <option value="black">Fond noir uni (mode Écran)</option>
+          </select>
+        </div>
+        <div>
+          <label class="lbl" for="format">Format d'export</label>
+          <select id="format" class="inp">
+            <option value="1080x1920">Mobile vertical 1080 x 1920</option>
+            <option value="720x1280">Fenêtre flottante 720 x 1280</option>
+          </select>
+        </div>
+        <div>
+          <label class="lbl" for="bubble">Bulles de l'expéditeur</label>
+          <select id="bubble" class="inp">
+            <option value="green">Vertes (style WhatsApp)</option>
+            <option value="blue">Bleues (style SMS)</option>
+          </select>
+        </div>
+        <div>
+          <label class="lbl" for="pov">Téléphone filmé</label>
+          <select id="pov" class="inp"></select>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-x-3 gap-y-2 mt-3 text-sm">
+        <label class="flex items-center gap-2"><input type="checkbox" id="showStatus"> Barre d'état</label>
+        <label class="flex items-center gap-2"><input type="checkbox" id="showHeader"> En-tête avec photo</label>
+        <label class="flex items-center gap-2"><input type="checkbox" id="showTyping"> Animation « écrit… »</label>
+        <label class="flex items-center gap-2"><input type="checkbox" id="showInput"> Barre de saisie</label>
+      </div>
+      <p id="chromaHint" class="hidden text-xs text-[#e9c46a] mt-3">Astuce incrustation : avec le fond vert, préférez les bulles bleues, car les bulles vertes risquent d'être en partie effacées par la clé chromatique.</p>
+    </section>
+
+    <section class="panel">
+      <h2>Export vidéo</h2>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="lbl" for="bitrate">Qualité</label>
+          <select id="bitrate" class="inp">
+            <option value="6000000">Standard (6 Mb/s)</option>
+            <option value="12000000" selected>Haute (12 Mb/s)</option>
+            <option value="20000000">Maximale (20 Mb/s)</option>
+          </select>
+        </div>
+        <div>
+          <label class="lbl" for="encMode">Encodage MP4</label>
+          <select id="encMode" class="inp">
+            <option value="auto">Automatique (recommandé)</option>
+            <option value="ffmpeg">Toujours via FFmpeg.wasm</option>
+          </select>
+        </div>
+      </div>
+      <div class="mt-3 flex flex-wrap gap-2">
+        <button id="exportBtn" class="btn btn-main px-5 py-2.5" type="button">⬇ Exporter en MP4</button>
+        <button id="cancelExport" class="btn btn-warn hidden" type="button">Annuler</button>
+      </div>
+      <div id="expBox" class="hidden mt-3">
+        <div class="h-2 rounded-full bg-[#0f1419] overflow-hidden"><div id="expBar" class="h-full bg-[#25d366]" style="width:0%"></div></div>
+        <div id="expMsg" class="text-xs text-[#9aa8b4] mt-2"></div>
+      </div>
+      <div id="expResult" class="hidden mt-3 text-sm"></div>
+      <p class="text-xs text-[#7b8a96] mt-3">L'enregistrement se fait en temps réel à 30 images par seconde : gardez cet onglet visible jusqu'à la fin. Si le navigateur ne sait pas enregistrer en MP4, la vidéo est convertie par FFmpeg.wasm (environ 30 Mo téléchargés une seule fois, connexion requise).</p>
+    </section>
+  </div>
+</main>
+
+<script>
+(() => {
+'use strict';
+
+/* ============================================================
+   ETAT ET SAUVEGARDE
+   ============================================================ */
+const $ = id => document.getElementById(id);
+const LS_KEY = 'studioTchat.v1';
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const uid = () => Math.random().toString(36).slice(2, 9);
+
+const DEFAULTS = {
+  provider: 'groq',
+  keys: { gemini: '', groq: '', grok: '', custom: '' },
+  models: { gemini: 'gemini-2.5-flash', groq: 'llama-3.3-70b-versatile', grok: 'grok-3-mini', custom: '' },
+  customUrl: '',
+  detected: {},
+  p1: { name: 'Léa', status: 'en ligne', avatar: '' },
+  p2: { name: 'Marc', status: 'en ligne', avatar: '' },
+  scenario: "Deux agents secrets s'aperçoivent qu'ils ont été piégés au même endroit. Ton tendu avec une pointe d'humour, en français, rebondissement à la fin.",
+  emojiLevel: 'moderate',
+  count: 8,
+  theme: 'light', format: '1080x1920', bubble: 'green', pov: 1,
+  showStatus: true, showHeader: true, showTyping: true, showInput: true,
+  messages: [
+    { sender: 1, text: "Tu es où ? Le contact n'est jamais venu.", time: '23:41', delay: 1.2 },
+    { sender: 2, text: "Entrepôt 7, comme prévu. Attends... toi aussi tu es à l'entrepôt 7 ?", time: '23:41', delay: 2.6 },
+    { sender: 1, text: 'Oui. Porte nord.', time: '23:42', delay: 1.8 },
+    { sender: 2, text: '😳', time: '23:42', delay: 1.4 },
+    { sender: 2, text: "Léa, on nous a donné le même rendez-vous. C'est un piège.", time: '23:42', delay: 2.8 },
+    { sender: 1, text: 'Les portes viennent de se verrouiller 🔒', time: '23:43', delay: 2.4 },
+    { sender: 2, text: "Ne bouge pas. J'ai un plan 😏", time: '23:43', delay: 2.2 },
+    { sender: 1, text: "La dernière fois que tu as dit ça, on a fini dans le port de Marseille 🙄", time: '23:44', delay: 3.2 }
+  ]
+};
+
+function loadState() {
+  let s = {};
+  try { s = JSON.parse(localStorage.getItem(LS_KEY) || '{}') || {}; } catch (e) { s = {}; }
+  const d = JSON.parse(JSON.stringify(DEFAULTS));
+  const out = Object.assign(d, s);
+  out.keys = Object.assign({}, DEFAULTS.keys, s.keys || {});
+  out.models = Object.assign({}, DEFAULTS.models, s.models || {});
+  out.detected = Object.assign({}, s.detected || {});
+  out.p1 = Object.assign({}, DEFAULTS.p1, s.p1 || {});
+  out.p2 = Object.assign({}, DEFAULTS.p2, s.p2 || {});
+  if (!Array.isArray(out.messages)) out.messages = d.messages;
+  out.messages.forEach(m => { m.id = m.id || uid(); });
+  return out;
+}
+const S = loadState();
+
+let saveTimer = null;
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try { localStorage.setItem(LS_KEY, JSON.stringify(S)); }
+    catch (e) { $('saveState').textContent = 'Sauvegarde locale impossible (stockage plein ou bloqué)'; }
+  }, 250);
+}
+
+/* ============================================================
+   CANVAS : OUTILS DE DESSIN
+   ============================================================ */
+const canvas = $('cv');
+const ctx = canvas.getContext('2d');
+const FF = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+const font = (px, w = 400) => `${w} ${px}px ${FF}`;
+
+const segmenter = (typeof Intl !== 'undefined' && Intl.Segmenter) ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+const graphemes = s => segmenter ? Array.from(segmenter.segment(s), x => x.segment) : Array.from(s);
+
+let RE_EMO_ALL = null, RE_EMO_HAS = null;
+try {
+  RE_EMO_ALL = new RegExp('^(?:\\p{Extended_Pictographic}|\\p{Emoji_Component}|\\u200d|\\ufe0f)+$', 'u');
+  RE_EMO_HAS = new RegExp('\\p{Extended_Pictographic}|\\p{Regional_Indicator}', 'u');
+} catch (e) { /* navigateur ancien : pas d'agrandissement des émoticones */ }
+
+function emojiInfo(text) {
+  if (!RE_EMO_ALL) return null;
+  const s = String(text || '').replace(/\s+/g, '');
+  if (!s || !RE_EMO_ALL.test(s) || !RE_EMO_HAS.test(s)) return null;
+  return { count: graphemes(s).length };
+}
+
+function wrapText(text, maxW) {
+  const out = [];
+  for (const para of String(text).split('\n')) {
+    let line = '';
+    for (const w of para.split(' ')) {
+      const test = line ? line + ' ' + w : w;
+      if (ctx.measureText(test).width <= maxW) { line = test; continue; }
+      if (line) { out.push(line); line = ''; }
+      if (ctx.measureText(w).width <= maxW) { line = w; continue; }
+      let cur = '';
+      for (const g of graphemes(w)) {
+        if (cur && ctx.measureText(cur + g).width > maxW) { out.push(cur); cur = g; }
+        else cur += g;
+      }
+      line = cur;
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+function rrect(x, y, w, h, r) {
+  const [tl, tr, br, bl] = Array.isArray(r) ? r : [r, r, r, r];
+  ctx.beginPath();
+  ctx.moveTo(x + tl, y);
+  ctx.lineTo(x + w - tr, y); ctx.arcTo(x + w, y, x + w, y + tr, tr);
+  ctx.lineTo(x + w, y + h - br); ctx.arcTo(x + w, y + h, x + w - br, y + h, br);
+  ctx.lineTo(x + bl, y + h); ctx.arcTo(x, y + h, x, y + h - bl, bl);
+  ctx.lineTo(x, y + tl); ctx.arcTo(x, y, x + tl, y, tl);
+  ctx.closePath();
+}
+
+const ICON = {
+  back: 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z',
+  video: 'M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z',
+  call: 'M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z',
+  more: 'M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z',
+  mic: 'M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z',
+  send: 'M2.01 21L23 12 2.01 3 2 10l15 2-15 2z',
+  mood: 'M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm3.5-9c.83 0 1.5-.67 1.5-1.5S16.33 8 15.5 8 14 8.67 14 9.5s.67 1.5 1.5 1.5zm-7 0c.83 0 1.5-.67 1.5-1.5S9.33 8 8.5 8 7 8.67 7 9.5 7.67 11 8.5 11zm3.5 6.5c2.33 0 4.31-1.46 5.11-3.5H6.89c.8 2.04 2.78 3.5 5.11 3.5z',
+  wifi: 'M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0zm-4-4l2 2c2.76-2.76 7.24-2.76 10 0l2-2C15.14 9.14 8.87 9.14 5 13z'
+};
+const iconCache = {};
+function icon(name, cx, cy, size, color) {
+  const p = iconCache[name] || (iconCache[name] = new Path2D(ICON[name]));
+  ctx.save();
+  ctx.translate(cx - size / 2, cy - size / 2);
+  ctx.scale(size / 24, size / 24);
+  ctx.fillStyle = color;
+  ctx.fill(p);
+  ctx.restore();
+}
+
+/* Avatars */
+const avatarImg = { 1: null, 2: null };
+function refreshAvatarImg(n) {
+  const data = S['p' + n].avatar;
+  avatarImg[n] = null;
+  if (data) {
+    const im = new Image();
+    im.onload = () => { avatarImg[n] = im; dirty = true; };
+    im.src = data;
+  }
+  const prev = $('av' + n + 'prev');
+  prev.innerHTML = '';
+  if (data) { const i = document.createElement('img'); i.src = data; i.className = 'w-full h-full object-cover'; i.alt = ''; prev.appendChild(i); }
+  else { prev.textContent = initials(S['p' + n].name); prev.style.background = n === 1 ? '#1f8f5f' : '#5b6f80'; }
+}
+function initials(name) {
+  const parts = String(name || '?').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  return (graphemes(parts[0])[0] + (parts[1] ? graphemes(parts[1])[0] : '')).toUpperCase();
+}
+function drawAvatar(n, cx, cy, r) {
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.closePath();
+  const im = avatarImg[n];
+  if (im) { ctx.clip(); ctx.drawImage(im, cx - r, cy - r, r * 2, r * 2); }
+  else {
+    ctx.fillStyle = n === 1 ? '#1f8f5f' : '#6b7f90'; ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = font(r * 0.85, 600);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(initials(S['p' + n].name), cx, cy + r * 0.04);
+  }
+  ctx.restore();
+}
+
+/* ============================================================
+   PALETTES
+   ============================================================ */
+function palette() {
+  const dark = S.theme === 'dark' || S.theme === 'black';
+  const chroma = S.theme === 'green' || S.theme === 'black';
+  const bg = { light: '#EFEAE2', dark: '#0B141A', green: '#00FF00', black: '#000000' }[S.theme];
+  const blue = S.bubble === 'blue';
+  if (dark) return {
+    bg, chroma, dark,
+    header: '#202C33', headerText: '#E9EDEF', headerSub: '#8696A0', headerIcon: '#AEBAC1',
+    inB: '#202C33', inT: '#E9EDEF', metaIn: '#8696A0',
+    outB: blue ? '#0A84FF' : '#005C4B', outT: blue ? '#FFFFFF' : '#E9EDEF', metaOut: 'rgba(255,255,255,.68)',
+    tick: blue ? '#D9EEFF' : '#53BDEB',
+    field: '#1F2C34', fieldText: '#E9EDEF', placeholder: '#8696A0', accent: '#00A884', accentIcon: '#0B141A',
+    chip: '#182229', chipText: '#8696A0', dots: '#8696A0'
+  };
+  return {
+    bg, chroma, dark,
+    header: '#008069', headerText: '#FFFFFF', headerSub: 'rgba(255,255,255,.85)', headerIcon: '#FFFFFF',
+    inB: '#FFFFFF', inT: '#111B21', metaIn: '#667781',
+    outB: blue ? '#0A84FF' : '#D9FDD3', outT: blue ? '#FFFFFF' : '#111B21', metaOut: blue ? 'rgba(255,255,255,.8)' : '#667781',
+    tick: blue ? '#D9EEFF' : '#53BDEB',
+    field: '#FFFFFF', fieldText: '#111B21', placeholder: '#8696A0', accent: '#00A884', accentIcon: '#FFFFFF',
+    chip: '#FFFFFF', chipText: '#54656F', dots: '#8696A0'
+  };
+}
+
+/* ============================================================
+   MISE EN PAGE ET CHRONOLOGIE
+   ============================================================ */
+let L = null;          // cache de mise en page
+let t = 0;             // temps courant (s)
+let total = 3;         // durée totale (s)
+let playing = false;
+let dirty = true;
+const END_HOLD = 2.5;
+
+function invalidate() { L = null; dirty = true; }
+
+function computeLayout() {
+  const W = canvas.width, H = canvas.height, k = W / 1080;
+  const statusH = S.showStatus ? 84 * k : 0;
+  const headerH = S.showHeader ? 150 * k : 0;
+  const inputH = S.showInput ? 150 * k : 0;
+  const padX = 26 * k, maxBubble = W * 0.8, maxText = maxBubble - 2 * padX;
+  const items = [];
+  let T = 0, prev = null;
+  for (const m of S.messages) {
+    const delay = clamp(parseFloat(m.delay) || 0, 0.2, 30);
+    T += delay;
+    const out = m.sender === S.pov;
+    const emo = emojiInfo(m.text);
+    const fs = (emo ? (emo.count === 1 ? 150 : emo.count <= 3 ? 118 : 82) : 44) * k;
+    const lh = fs * (emo ? 1.2 : 1.32);
+    ctx.font = font(fs);
+    const lines = wrapText(m.text || ' ', maxText);
+    const widths = lines.map(l => ctx.measureText(l).width);
+    const textW = Math.max(...widths);
+    ctx.font = font(26 * k);
+    const timeW = ctx.measureText(m.time || '').width;
+    const metaW = timeW + (out ? 54 * k : 0);
+    const lastW = widths[widths.length - 1];
+    const inline = !emo && lastW + 20 * k + metaW <= maxText;
+    const innerW = inline ? Math.max(textW, lastW + 20 * k + metaW) : Math.max(textW, metaW);
+    const padT = 16 * k, padB = 16 * k;
+    const h = padT + lines.length * lh + (inline ? 0 : 38 * k) + padB;
+    const first = prev !== m.sender;
+    items.push({
+      m, out, emo, fs, lh, lines, inline, timeW, metaW, padT, padB,
+      w: innerW + 2 * padX, h, first, gap: (first ? 22 : 6) * k,
+      T, delay, typeStart: T - delay + Math.min(0.5, delay * 0.3)
+    });
+    prev = m.sender;
+  }
+  total = (items.length ? items[items.length - 1].T : 0) + END_HOLD;
+  L = { W, H, k, statusH, headerH, inputH, padX, items, top: statusH + headerH, bottom: H - inputH, typW: 132 * k, typH: 84 * k };
+  if (t > total) t = total;
+  return L;
+}
+
+const easeOut = x => 1 - Math.pow(1 - x, 3);
+
+/* ============================================================
+   RENDU D'UNE IMAGE
+   ============================================================ */
+function draw() {
+  const lay = L || computeLayout();
+  const { W, H, k, items, top, bottom, padX, typW, typH } = lay;
+  const P = palette();
+  const other = S.pov === 1 ? 2 : 1;
+
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = P.bg;
+  ctx.fillRect(0, 0, W, H);
+
+  /* ---- zone de discussion ---- */
+  const chipH = P.chroma ? 0 : 86 * k;
+  const padTop = 14 * k, padBot = 22 * k;
+  const vis = [];
+  let y = chipH + padTop;
+  let otherTyping = false, lastVisible = null, ownTyping = null;
+  for (const it of items) {
+    const bubbleTyping = S.showTyping && !it.out;
+    let hh, mode, p;
+    if (t >= it.T) {
+      p = easeOut(clamp((t - it.T) / 0.22));
+      const from = bubbleTyping ? typH : 0;
+      hh = from + (it.h - from) * p; mode = 'msg'; lastVisible = it;
+    } else if (bubbleTyping && t >= it.typeStart) {
+      p = easeOut(clamp((t - it.typeStart) / 0.18));
+      hh = typH * p; mode = 'typ'; otherTyping = true;
+    } else {
+      if (S.showTyping && it.out && t >= it.typeStart) ownTyping = { it, prog: clamp((t - it.typeStart) / Math.max(0.05, it.T - it.typeStart - 0.12)) };
+      break;
+    }
+    y += it.gap;
+    vis.push({ it, y, mode, p });
+    y += hh;
+    if (mode === 'typ') break;
+  }
+  const areaH = bottom - top;
+  const scroll = Math.max(0, y + padBot - areaH);
+
+  ctx.save();
+  ctx.beginPath(); ctx.rect(0, top, W, areaH); ctx.clip();
+
+  if (chipH) {
+    const label = "AUJOURD'HUI";
+    ctx.font = font(24 * k, 500);
+    const cw = ctx.measureText(label).width + 44 * k, ch = 48 * k;
+    const cy = top + 24 * k - scroll;
+    ctx.fillStyle = P.chip;
+    if (!P.dark) { ctx.shadowColor = 'rgba(0,0,0,.12)'; ctx.shadowBlur = 3 * k; ctx.shadowOffsetY = 1 * k; }
+    rrect((W - cw) / 2, cy, cw, ch, 14 * k); ctx.fill();
+    ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    ctx.fillStyle = P.chipText; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(label, W / 2, cy + ch / 2 + 1 * k);
+  }
+
+  const margin = 34 * k, tail = 14 * k, rad = 24 * k;
+  for (const v of vis) {
+    const it = v.it, yy = top + v.y - scroll;
+    if (v.mode === 'typ') {
+      if (yy > bottom) continue;
+      const x = margin;
+      ctx.save();
+      ctx.globalAlpha = v.p;
+      ctx.fillStyle = P.inB;
+      rrect(x, yy, typW, typH, [6 * k, rad, rad, rad]); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x - tail, yy); ctx.lineTo(x + 6 * k, yy); ctx.lineTo(x + 6 * k, yy + 22 * k); ctx.closePath(); ctx.fill();
+      for (let i = 0; i < 3; i++) {
+        const ph = (t * 1.4 - i * 0.16) % 1;
+        const bounce = Math.max(0, Math.sin(ph * Math.PI * 2)) ;
+        ctx.globalAlpha = v.p * (0.45 + 0.55 * bounce);
+        ctx.fillStyle = P.dots;
+        ctx.beginPath();
+        ctx.arc(x + typW / 2 + (i - 1) * 28 * k, yy + typH / 2 - bounce * 9 * k, 9 * k, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      continue;
+    }
+    if (yy + it.h < top || yy > bottom) continue;
+    const x = it.out ? W - margin - it.w : margin;
+    const ax = it.out ? x + it.w : x;               // point d'ancrage de l'animation
+    const sc = 0.88 + 0.12 * v.p;
+    ctx.save();
+    ctx.globalAlpha = v.p;
+    ctx.translate(ax, yy); ctx.scale(sc, sc); ctx.translate(-ax, -yy);
+
+    ctx.fillStyle = it.out ? P.outB : P.inB;
+    if (!P.chroma) { ctx.shadowColor = 'rgba(0,0,0,.13)'; ctx.shadowBlur = 3 * k; ctx.shadowOffsetY = 1.5 * k; }
+    const radii = it.first ? (it.out ? [rad, 6 * k, rad, rad] : [6 * k, rad, rad, rad]) : rad;
+    rrect(x, yy, it.w, it.h, radii); ctx.fill();
+    ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    if (it.first) {
+      ctx.beginPath();
+      if (it.out) { ctx.moveTo(x + it.w + tail, yy); ctx.lineTo(x + it.w - 6 * k, yy); ctx.lineTo(x + it.w - 6 * k, yy + 22 * k); }
+      else { ctx.moveTo(x - tail, yy); ctx.lineTo(x + 6 * k, yy); ctx.lineTo(x + 6 * k, yy + 22 * k); }
+      ctx.closePath(); ctx.fill();
+    }
+
+    ctx.fillStyle = it.out ? P.outT : P.inT;
+    ctx.font = font(it.fs); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    it.lines.forEach((ln, i) => ctx.fillText(ln, x + padX, yy + it.padT + i * it.lh + it.lh / 2 + (it.emo ? it.fs * 0.04 : 0)));
+
+    const metaY = yy + it.h - it.padB - 13 * k + (it.inline ? 4 * k : 2 * k);
+    const metaX = x + it.w - padX - it.metaW + (it.out ? 4 * k : 0);
+    ctx.font = font(26 * k); ctx.fillStyle = it.out ? P.metaOut : P.metaIn;
+    ctx.fillText(it.m.time || '', metaX, metaY);
+    if (it.out) {
+      const read = t >= it.T + 0.9;
+      const tx = metaX + it.timeW + 10 * k, ty = metaY;
+      ctx.strokeStyle = read ? P.tick : (it.out ? P.metaOut : P.metaIn);
+      ctx.lineWidth = 3.4 * k; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(tx, ty + 1 * k); ctx.lineTo(tx + 8 * k, ty + 9 * k); ctx.lineTo(tx + 24 * k, ty - 10 * k);
+      ctx.moveTo(tx + 15 * k, ty + 5 * k); ctx.lineTo(tx + 19 * k, ty + 9 * k); ctx.lineTo(tx + 35 * k, ty - 10 * k);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+
+  /* ---- barre d'état ---- */
+  if (S.showStatus) {
+    const h = lay.statusH;
+    if (!P.chroma) { ctx.fillStyle = S.showHeader ? P.header : P.bg; ctx.fillRect(0, 0, W, h); }
+    const col = P.chroma ? (S.theme === 'green' ? '#111B21' : '#FFFFFF') : (S.showHeader ? P.headerText : (P.dark ? '#E9EDEF' : '#111B21'));
+    const clock = (lastVisible ? lastVisible.m.time : (items[0] && items[0].m.time)) || '12:00';
+    ctx.fillStyle = col; ctx.font = font(32 * k, 600); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText(clock, 44 * k, h / 2 + 2 * k);
+    // batterie
+    const bw = 56 * k, bh = 28 * k, bx = W - 44 * k - bw - 6 * k, by = h / 2 - bh / 2;
+    ctx.strokeStyle = col; ctx.lineWidth = 2.5 * k;
+    rrect(bx, by, bw, bh, 7 * k); ctx.stroke();
+    rrect(bx + 5 * k, by + 5 * k, (bw - 10 * k) * 0.78, bh - 10 * k, 3 * k); ctx.fill();
+    rrect(bx + bw + 2 * k, by + 8 * k, 4 * k, bh - 16 * k, 2 * k); ctx.fill();
+    icon('wifi', bx - 40 * k, h / 2, 40 * k, col);
+    // réseau
+    for (let i = 0; i < 4; i++) {
+      const sh = (8 + i * 6) * k;
+      rrect(bx - 128 * k + i * 12 * k, h / 2 + 13 * k - sh, 8 * k, sh, 2 * k); ctx.fill();
+    }
+  }
+
+  /* ---- en-tête ---- */
+  if (S.showHeader) {
+    const y0 = lay.statusH, h = lay.headerH;
+    ctx.fillStyle = P.header; ctx.fillRect(0, y0, W, h);
+    const cy = y0 + h / 2;
+    icon('back', 52 * k, cy, 50 * k, P.headerIcon);
+    drawAvatar(other, 142 * k, cy, 50 * k);
+    const o = S['p' + other];
+    const sub = otherTyping ? 'écrit…' : (o.status || '');
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = P.headerText; ctx.font = font(42 * k, 600);
+    const maxName = W - 216 * k - 290 * k;
+    let name = o.name || 'Contact';
+    if (ctx.measureText(name).width > maxName) { const g = graphemes(name); while (g.length > 1 && ctx.measureText(g.join('') + '…').width > maxName) g.pop(); name = g.join('') + '…'; }
+    ctx.fillText(name, 216 * k, sub ? cy - 22 * k : cy);
+    if (sub) { ctx.fillStyle = P.headerSub; ctx.font = font(30 * k); ctx.fillText(sub, 216 * k, cy + 26 * k); }
+    icon('video', W - 250 * k, cy, 52 * k, P.headerIcon);
+    icon('call', W - 152 * k, cy, 46 * k, P.headerIcon);
+    icon('more', W - 58 * k, cy, 50 * k, P.headerIcon);
+  }
+
+  /* ---- barre de saisie ---- */
+  if (S.showInput) {
+    const h = lay.inputH, y0 = H - h, cy = y0 + h / 2 - 6 * k;
+    const fh = 100 * k, fx = 22 * k, fw = W - 22 * k - 150 * k;
+    ctx.fillStyle = P.field;
+    if (!P.chroma && !P.dark) { ctx.shadowColor = 'rgba(0,0,0,.1)'; ctx.shadowBlur = 3 * k; ctx.shadowOffsetY = 1 * k; }
+    rrect(fx, cy - fh / 2, fw, fh, fh / 2); ctx.fill();
+    ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    icon('mood', fx + 58 * k, cy, 52 * k, P.placeholder);
+    let typed = '';
+    if (ownTyping) {
+      const g = graphemes(String(ownTyping.it.m.text || '').replace(/\n/g, ' '));
+      typed = g.slice(0, Math.ceil(g.length * ownTyping.prog)).join('');
+    }
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = font(40 * k);
+    const tx = fx + 108 * k, maxW = fw - 108 * k - 40 * k;
+    if (typed) {
+      let g = graphemes(typed), shown = typed;
+      while (g.length > 1 && ctx.measureText(shown).width > maxW) { g.shift(); shown = '…' + g.join(''); }
+      ctx.fillStyle = P.fieldText; ctx.fillText(shown, tx, cy + 2 * k);
+      if (Math.floor(t * 2.2) % 2 === 0) { const cw = ctx.measureText(shown).width; ctx.fillStyle = P.accent; ctx.fillRect(tx + cw + 4 * k, cy - 24 * k, 3 * k, 48 * k); }
+    } else { ctx.fillStyle = P.placeholder; ctx.fillText('Message', tx, cy + 2 * k); }
+    const bx = W - 76 * k;
+    ctx.fillStyle = P.accent; ctx.beginPath(); ctx.arc(bx, cy, 50 * k, 0, Math.PI * 2); ctx.fill();
+    if (typed) icon('send', bx + 4 * k, cy, 46 * k, P.accentIcon); else icon('mic', bx, cy, 52 * k, P.accentIcon);
+  }
+}
+
+/* ============================================================
+   LECTEUR
+   ============================================================ */
+const fmtTime = s => { s = Math.max(0, s); return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); };
+let seeking = false;
+function updatePlayerUI() {
+  if (!seeking) $('seek').value = total > 0 ? Math.round(t / total * 1000) : 0;
+  $('timeLbl').textContent = fmtTime(t) + ' / ' + fmtTime(total);
+}
+let lastTs = 0;
+function loop(ts) {
+  const dt = Math.min(0.1, (ts - lastTs) / 1000 || 0);
+  lastTs = ts;
+  if (playing) {
+    t += dt;
+    if (t >= total) { t = total; playing = false; onPlaybackEnd(); }
+    dirty = true;
+  }
+  if (dirty || exporting) {
+    try { draw(); } catch (e) { console.error(e); }
+    dirty = false;
+    updatePlayerUI();
+  }
+  requestAnimationFrame(loop);
+}
+function play() { if (exporting) return; if (!L) computeLayout(); if (t >= total - 0.01) t = 0; playing = true; }
+function pause() { if (exporting) return; playing = false; }
+function restart() { if (exporting) return; t = 0; playing = true; dirty = true; }
+
+/* ============================================================
+   EDITEUR DE MESSAGES
+   ============================================================ */
+const editor = $('editor');
+let emojiTarget = null;   // champ visé par le sélecteur d'émoticones
+
+function nameOf(n) { return (S['p' + n].name || ('Personnage ' + n)); }
+
+function nextTime() {
+  const last = S.messages[S.messages.length - 1];
+  const m = last && /^(\d{1,2}):(\d{2})$/.exec(last.time || '');
+  if (!m) { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+  const tot = (parseInt(m[1], 10) * 60 + parseInt(m[2], 10) + 1) % 1440;
+  return String(Math.floor(tot / 60)).padStart(2, '0') + ':' + String(tot % 60).padStart(2, '0');
+}
+
+function addMessage(sender, text = '') {
+  const msg = { id: uid(), sender, text, time: nextTime(), delay: 2 };
+  S.messages.push(msg);
+  renderEditor(); invalidate(); save();
+  return msg;
+}
+
+function renderEditor() {
+  editor.innerHTML = '';
+  S.messages.forEach((m, i) => {
+    const card = document.createElement('div');
+    card.className = 'msg-card ' + (m.sender === 1 ? 's-out' : 's-in');
+    card.dataset.id = m.id;
+
+    const row = document.createElement('div');
+    row.className = 'flex flex-wrap items-center gap-2 mb-2';
+
+    const num = document.createElement('span');
+    num.className = 'text-xs text-[#7b8a96] w-6 tabular-nums'; num.textContent = '#' + (i + 1);
+
+    const sel = document.createElement('select');
+    sel.className = 'inp'; sel.style.width = 'auto'; sel.dataset.f = 'sender'; sel.title = 'Expéditeur';
+    [1, 2].forEach(n => { const o = document.createElement('option'); o.value = n; o.textContent = nameOf(n) + ' (P' + n + ')'; if (m.sender === n) o.selected = true; sel.appendChild(o); });
+
+    const time = document.createElement('input');
+    time.type = 'time'; time.className = 'inp'; time.style.width = 'auto'; time.value = m.time || ''; time.dataset.f = 'time'; time.title = 'Heure affichée dans la bulle';
+
+    const dWrap = document.createElement('label');
+    dWrap.className = 'flex items-center gap-1 text-xs text-[#9aa8b4]'; dWrap.title = "Temps d'attente avant l'apparition de ce message";
+    dWrap.append('Délai');
+    const delay = document.createElement('input');
+    delay.type = 'number'; delay.min = '0.2'; delay.max = '30'; delay.step = '0.1'; delay.className = 'inp'; delay.style.width = '72px'; delay.value = m.delay; delay.dataset.f = 'delay';
+    dWrap.append(delay, 's');
+
+    const btns = document.createElement('div');
+    btns.className = 'ml-auto flex gap-1';
+    [['up', '↑', 'Monter'], ['down', '↓', 'Descendre'], ['dup', '⧉', 'Dupliquer'], ['del', '✕', 'Supprimer']].forEach(([a, lbl, title]) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'btn btn-ico' + (a === 'del' ? ' btn-warn' : ''); b.textContent = lbl; b.title = title; b.dataset.a = a;
+      if ((a === 'up' && i === 0) || (a === 'down' && i === S.messages.length - 1)) b.disabled = true;
+      btns.appendChild(b);
+    });
+
+    row.append(num, sel, time, dWrap, btns);
+    const ta = document.createElement('textarea');
+    ta.className = 'inp'; ta.rows = 2; ta.value = m.text; ta.dataset.f = 'text'; ta.placeholder = 'Texte du message (émoticones acceptés)';
+    card.append(row, ta);
+    editor.appendChild(card);
+  });
+  $('emptyEditor').classList.toggle('hidden', S.messages.length > 0);
+  $('msgCount').textContent = S.messages.length + ' message' + (S.messages.length > 1 ? 's' : '');
+  setEmojiTarget(null);
+}
+
+function msgFromEvent(e) {
+  const card = e.target.closest('.msg-card');
+  if (!card) return null;
+  const idx = S.messages.findIndex(m => m.id === card.dataset.id);
+  return idx < 0 ? null : { card, idx, msg: S.messages[idx] };
+}
+
+editor.addEventListener('input', e => {
+  const r = msgFromEvent(e); if (!r) return;
+  const f = e.target.dataset.f;
+  if (f === 'text') r.msg.text = e.target.value;
+  else if (f === 'time') r.msg.time = e.target.value;
+  else if (f === 'delay') r.msg.delay = clamp(parseFloat(e.target.value) || 0.2, 0.2, 30);
+  else if (f === 'sender') { r.msg.sender = parseInt(e.target.value, 10); r.card.className = 'msg-card ' + (r.msg.sender === 1 ? 's-out' : 's-in'); }
+  invalidate(); save();
+});
+editor.addEventListener('click', e => {
+  const b = e.target.closest('button[data-a]'); if (!b) return;
+  const r = msgFromEvent(e); if (!r) return;
+  const a = b.dataset.a, i = r.idx, M = S.messages;
+  if (a === 'del') M.splice(i, 1);
+  else if (a === 'up' && i > 0) [M[i - 1], M[i]] = [M[i], M[i - 1]];
+  else if (a === 'down' && i < M.length - 1) [M[i + 1], M[i]] = [M[i], M[i + 1]];
+  else if (a === 'dup') M.splice(i + 1, 0, Object.assign({}, r.msg, { id: uid() }));
+  renderEditor(); invalidate(); save();
+});
+editor.addEventListener('focusin', e => { if (e.target.dataset.f === 'text') setEmojiTarget(e.target); });
+
+function setEmojiTarget(el) {
+  emojiTarget = el;
+  editor.querySelectorAll('.msg-card.target').forEach(c => c.classList.remove('target'));
+  if (el && el !== $('quickText')) {
+    const card = el.closest('.msg-card');
+    card.classList.add('target');
+    const idx = S.messages.findIndex(m => m.id === card.dataset.id);
+    $('targetLbl').textContent = 'message #' + (idx + 1);
+  } else $('targetLbl').textContent = 'nouveau message rapide';
+}
+
+/* ---- sélecteur d'émoticones ---- */
+const EMOJIS = {
+  'Émotions / visages': '😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 🙃 😉 😍 🥰 😘 😋 😜 🤪 😎 🤩 🥳 😏 😒 😞 😔 😟 😢 😭 😤 😠 😡 🤬 😱 😨 😰 😳 🥺 🤔 🤫 🤭 🙄 😬 😴 🤯 🥶 🥵 😷 🤒 🤢 😈 👻 💀 🤡',
+  'Gestes / mains': '👍 👎 👌 ✌️ 🤞 🤟 🤘 🤙 👋 🙌 👏 🙏 🤝 💪 ✊ 👊 🤛 🤜 ☝️ 👆 👇 👈 👉 🫶 🤲 ✍️ 🤳 💅 🫡 🤷 🤦 🙋 🙅 🙆',
+  'Actions / réactions': '❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 ❣️ 💕 💞 💖 💘 💯 🔥 ✨ ⭐ 🎉 🎊 💥 💢 💤 💦 💨 👀 🙈 🙉 🙊 😻 🎯 🏆 🚀 ⚡ 🆘 ❗ ❓ ‼️ ⁉️ ✅ ❌',
+  'Objets / symboles': '📱 💻 ⌚ 📷 🎥 🎬 🎤 🎧 🎵 📞 ☎️ ✉️ 📩 📍 🗺️ 🔑 🔒 🔓 💣 🕵️ 💰 💳 🎁 🚗 ✈️ 🚨 ⏰ ⌛ 📅 🍕 🍔 ☕ 🍷 🎂 ⚽ 🎮 🏠 🌙 ☀️ 🌧️ 🌈'
+};
+let emoCat = Object.keys(EMOJIS)[0];
+function renderEmoji() {
+  const tabs = $('emoTabs'); tabs.innerHTML = '';
+  Object.keys(EMOJIS).forEach(c => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'tab' + (c === emoCat ? ' on' : ''); b.textContent = c;
+    b.onclick = () => { emoCat = c; renderEmoji(); };
+    tabs.appendChild(b);
+  });
+  const grid = $('emoGrid'); grid.innerHTML = '';
+  EMOJIS[emoCat].split(' ').forEach(em => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'emo'; b.textContent = em; b.dataset.e = em;
+    grid.appendChild(b);
+  });
+}
+$('emoGrid').addEventListener('mousedown', e => { if (e.target.closest('.emo')) e.preventDefault(); });
+$('emoGrid').addEventListener('click', e => {
+  const b = e.target.closest('.emo'); if (!b) return;
+  const el = (emojiTarget && document.body.contains(emojiTarget)) ? emojiTarget : $('quickText');
+  const a = el.selectionStart ?? el.value.length, z = el.selectionEnd ?? a;
+  el.value = el.value.slice(0, a) + b.dataset.e + el.value.slice(z);
+  el.focus();
+  el.selectionStart = el.selectionEnd = a + b.dataset.e.length;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+});
+$('quickText').addEventListener('focus', () => setEmojiTarget($('quickText')));
+$('quickText').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('quickSend').click(); } });
+$('quickSend').onclick = () => {
+  const v = $('quickText').value.trim(); if (!v) { $('quickText').focus(); return; }
+  addMessage(parseInt($('quickSender').value, 10), v);
+  $('quickText').value = '';
+};
+$('addP1').onclick = () => { addMessage(1); focusLast(); };
+$('addP2').onclick = () => { addMessage(2); focusLast(); };
+function focusLast() { const tas = editor.querySelectorAll('textarea'); if (tas.length) tas[tas.length - 1].focus(); }
+$('clearAll').onclick = () => {
+  if (S.messages.length && !confirm('Supprimer tous les messages de la conversation ?')) return;
+  S.messages = []; t = 0; renderEditor(); invalidate(); save();
+};
+
+/* ============================================================
+   FORMULAIRES : LIAISON AVEC L'ETAT
+   ============================================================ */
+const MODEL_SUGGEST = { gemini: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite'], groq: ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'llama-3.1-8b-instant'], grok: ['grok-3-mini', 'grok-2-latest'], custom: [] };
+
+function refreshProviderUI() {
+  const p = S.provider;
+  $('provider').value = p;
+  $('apiKey').value = S.keys[p] || '';
+  $('model').value = S.models[p] || '';
+  $('model').placeholder = p === 'custom' ? 'ex : mistral-small-latest' : '';
+  $('urlWrap').classList.toggle('hidden', p !== 'custom');
+  $('customUrl').value = S.customUrl || '';
+  $('modelList').innerHTML = MODEL_SUGGEST[p].map(m => `<option value="${m}">`).join('');
+  refreshModelSelect();
+  $('keyHint').textContent = { gemini: '(Google AI Studio)', groq: '(console.groq.com, commence par gsk_)', grok: '(console xAI, commence par xai-)', custom: '(de votre fournisseur)' }[p];
+}
+/* ---- détection automatique des modèles ---- */
+const NOT_TEXT = /whisper|tts|embed|guard|image|imagen|video|veo|audio|speech|orpheus|playai|rerank|moderation|aqa|live|robotics|computer-use|lyria|banana|learnlm|gemma-3n/i;
+const MODEL_PREFS = {
+  groq: [/llama-3\.3-70b/i, /gpt-oss-120b/i, /versatile/i, /70b/i, /kimi/i],
+  grok: [/mini/i, /fast-non-reasoning/i, /fast/i, /^grok-\d/i],
+  gemini: [/^gemini-[\d.]+-flash$/i, /^gemini-[\d.]+-flash(?!.*(lite|preview|exp))/i, /flash/i, /pro/i],
+  custom: [/flash/i, /small/i, /mini/i, /turbo/i]
+};
+function pickModel(p, ids, current) {
+  if (current && ids.includes(current)) return current;
+  const desc = (a, b) => b.localeCompare(a, undefined, { numeric: true });
+  for (const re of MODEL_PREFS[p] || []) { const m = ids.filter(id => re.test(id)).sort(desc); if (m.length) return m[0]; }
+  return ids[0] || current || '';
+}
+let manualModel = false;
+function refreshModelSelect() {
+  const p = S.provider, ids = S.detected[p] || [], sel = $('modelSel'), cur = S.models[p] || '';
+  const show = ids.length > 0 && !manualModel && ids.includes(cur);
+  sel.innerHTML = '';
+  ids.forEach(id => { const o = document.createElement('option'); o.value = id; o.textContent = id; sel.appendChild(o); });
+  const o = document.createElement('option'); o.value = '__manual'; o.textContent = 'Saisir un autre nom…'; sel.appendChild(o);
+  if (show) sel.value = cur;
+  sel.classList.toggle('hidden', !show);
+  $('model').classList.toggle('hidden', show);
+  $('model').value = cur;
+}
+function modelStatus(txt, warn) { const el = $('modelStatus'); el.textContent = txt ? '· ' + txt : ''; el.style.color = warn ? '#e9c46a' : '#7fd1b9'; }
+let detectSeq = 0, detectTimer = null;
+function scheduleDetect(ms = 700) { clearTimeout(detectTimer); detectTimer = setTimeout(detectModels, ms); }
+async function detectModels() {
+  const p = S.provider, key = (S.keys[p] || '').trim(), seq = ++detectSeq;
+  if (!key) { modelStatus(''); return; }
+  let url, opts = {};
+  if (p === 'gemini') url = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&key=' + encodeURIComponent(key);
+  else {
+    let base = p === 'groq' ? 'https://api.groq.com/openai/v1' : p === 'grok' ? 'https://api.x.ai/v1' : (S.customUrl || '').trim().replace(/\/chat\/completions\/?$/i, '').replace(/\/+$/, '');
+    if (!base) { modelStatus("indiquez d'abord l'URL de l'endpoint", true); return; }
+    url = base + '/models'; opts = { headers: { 'Authorization': 'Bearer ' + key } };
+  }
+  modelStatus('détection des modèles…');
+  try {
+    const res = await fetch(url, opts);
+    if (seq !== detectSeq) return;
+    if (!res.ok) { modelStatus(res.status === 401 || res.status === 403 || res.status === 400 ? 'clé refusée par le fournisseur' : 'détection impossible (erreur ' + res.status + '), saisie manuelle', true); return; }
+    const json = await res.json();
+    let ids;
+    if (p === 'gemini') ids = (json.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => String(m.name || '').replace(/^models\//, ''));
+    else {
+      const arr = Array.isArray(json) ? json : (json.data || json.models || []);
+      ids = arr.filter(m => m && m.active !== false).map(m => typeof m === 'string' ? m : (m.id || m.name || ''));
+    }
+    ids = Array.from(new Set(ids.filter(id => id && !NOT_TEXT.test(id)))).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    if (seq !== detectSeq) return;
+    if (!ids.length) { modelStatus('aucun modèle de texte trouvé, saisie manuelle', true); return; }
+    S.detected[p] = ids;
+    S.models[p] = pickModel(p, ids, S.models[p]);
+    manualModel = false;
+    refreshModelSelect(); save();
+    modelStatus(ids.length + ' modèle' + (ids.length > 1 ? 's' : '') + ' détecté' + (ids.length > 1 ? 's' : ''));
+  } catch (e) {
+    if (seq !== detectSeq) return;
+    modelStatus('détection impossible (réseau), saisie manuelle', true);
+  }
+}
+
+function refreshNames() {
+  const opts = [1, 2].map(n => `<option value="${n}">${escapeHtml(nameOf(n))} (P${n})</option>`).join('');
+  $('quickSender').innerHTML = opts;
+  $('pov').innerHTML = [1, 2].map(n => `<option value="${n}">Celui de ${escapeHtml(nameOf(n))} (P${n})</option>`).join('');
+  $('pov').value = S.pov;
+  editor.querySelectorAll('select[data-f=sender]').forEach(sel => { const v = sel.value; sel.innerHTML = opts; sel.value = v; });
+  [1, 2].forEach(n => { if (!S['p' + n].avatar) $('av' + n + 'prev').textContent = initials(S['p' + n].name); });
+}
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+function bind(id, get, set, ev = 'input') {
+  const el = $(id);
+  if (el.type === 'checkbox') el.checked = !!get(); else el.value = get();
+  el.addEventListener(ev, () => { set(el.type === 'checkbox' ? el.checked : el.value); invalidate(); save(); });
+}
+
+function initForms() {
+  refreshProviderUI();
+  $('provider').addEventListener('change', e => { S.provider = e.target.value; manualModel = false; modelStatus(''); refreshProviderUI(); save(); scheduleDetect(50); });
+  $('apiKey').addEventListener('input', e => {
+    const v = e.target.value.trim();
+    // Une clé en gsk_ est une clé Groq : bascule automatique sur le bon fournisseur.
+    if (/^gsk_/i.test(v) && S.provider !== 'groq') { S.keys[S.provider] = ''; S.provider = 'groq'; S.keys.groq = v; refreshProviderUI(); save(); scheduleDetect(); return; }
+    S.keys[S.provider] = v; save(); scheduleDetect();
+  });
+  $('model').addEventListener('input', e => { S.models[S.provider] = e.target.value.trim(); save(); });
+  $('customUrl').addEventListener('input', e => { S.customUrl = e.target.value.trim(); save(); scheduleDetect(1000); });
+  $('modelSel').addEventListener('change', e => {
+    if (e.target.value === '__manual') { manualModel = true; refreshModelSelect(); $('model').focus(); return; }
+    S.models[S.provider] = e.target.value; $('model').value = e.target.value; save();
+  });
+  $('detectBtn').onclick = () => { if (!(S.keys[S.provider] || '').trim()) { modelStatus("saisissez d'abord la clé API", true); return; } detectModels(); };
+  scheduleDetect(300);
+  $('toggleKey').onclick = () => { const k = $('apiKey'); k.type = k.type === 'password' ? 'text' : 'password'; };
+
+  [1, 2].forEach(n => {
+    bind('p' + n + 'name', () => S['p' + n].name, v => { S['p' + n].name = v; refreshNames(); });
+    bind('p' + n + 'status', () => S['p' + n].status, v => { S['p' + n].status = v; });
+    $('av' + n + 'file').addEventListener('change', e => {
+      const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+      const rd = new FileReader();
+      rd.onload = () => {
+        const im = new Image();
+        im.onload = () => {            // recadrage carré et réduction pour un stockage léger
+          const c = document.createElement('canvas'); c.width = c.height = 256;
+          const s = Math.min(im.width, im.height);
+          c.getContext('2d').drawImage(im, (im.width - s) / 2, (im.height - s) / 2, s, s, 0, 0, 256, 256);
+          S['p' + n].avatar = c.toDataURL('image/jpeg', 0.9);
+          refreshAvatarImg(n); invalidate(); save();
+        };
+        im.onerror = () => showAlert('Image illisible', "Ce fichier n'a pas pu être lu comme une image.");
+        im.src = rd.result;
+      };
+      rd.readAsDataURL(f);
+    });
+    $('av' + n + 'clear').onclick = () => { S['p' + n].avatar = ''; refreshAvatarImg(n); invalidate(); save(); };
+    refreshAvatarImg(n);
+  });
+
+  bind('scenario', () => S.scenario, v => { S.scenario = v; });
+  bind('emojiLevel', () => S.emojiLevel, v => { S.emojiLevel = v; }, 'change');
+  bind('count', () => S.count, v => { S.count = parseInt(v, 10); $('countVal').textContent = S.count; });
+  $('countVal').textContent = S.count;
+
+  bind('theme', () => S.theme, v => { S.theme = v; chromaHint(); }, 'change');
+  bind('bubble', () => S.bubble, v => { S.bubble = v; chromaHint(); }, 'change');
+  bind('format', () => S.format, v => { S.format = v; applyFormat(); }, 'change');
+  refreshNames();
+  $('pov').addEventListener('change', e => { S.pov = parseInt(e.target.value, 10); invalidate(); save(); });
+  ['showStatus', 'showHeader', 'showTyping', 'showInput'].forEach(id => bind(id, () => S[id], v => { S[id] = v; }, 'change'));
+  chromaHint();
+}
+function chromaHint() { $('chromaHint').classList.toggle('hidden', !(S.theme === 'green' && S.bubble === 'green')); }
+function applyFormat() {
+  if (exporting) return;
+  const [w, h] = S.format.split('x').map(Number);
+  canvas.width = w; canvas.height = h;
+  invalidate();
+}
+
+/* ============================================================
+   GENERATION PAR IA
+   ============================================================ */
+function showAlert(title, msg) { $('alertTitle').textContent = title; $('alertMsg').textContent = msg; $('alert').classList.remove('hidden'); $('alert').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+function hideAlert() { $('alert').classList.add('hidden'); }
+$('alertClose').onclick = hideAlert;
+
+function buildPrompts() {
+  const emojiRule = {
+    none: "N'utilise AUCUN émoticone (emoji) dans les messages.",
+    moderate: "Utilise des émoticones Unicode de façon modérée et naturelle : environ un message sur trois en contient, et un message peut parfois être constitué d'un seul émoticone.",
+    expressive: "Utilise des émoticones Unicode de façon expressive et fréquente : la plupart des messages en contiennent, et certains messages sont constitués uniquement d'un ou plusieurs émoticones.",
+    only: "Chaque message doit être composé UNIQUEMENT d'émoticones Unicode (1 à 6 par message), sans aucune lettre ni chiffre. L'histoire doit rester compréhensible à travers les émoticones."
+  }[S.emojiLevel];
+  const system = [
+    "Tu es un scénariste qui écrit des conversations de messagerie instantanée réalistes pour des courts-métrages.",
+    "Tu réponds UNIQUEMENT avec du JSON valide, sans texte avant ni après, sans balises Markdown, sans commentaire.",
+    "Le JSON est un tableau d'objets ayant exactement ces clés :",
+    '[{"sender": 1, "text": "...", "time": "14:02", "delay": 2.0}]',
+    "- sender : 1 ou 2 (nombre entier).",
+    "- text : le contenu du message, court et naturel comme un vrai SMS (rarement plus de 140 caractères).",
+    '- time : heure affichée au format "HH:MM" sur 24 heures, croissante au fil de la conversation.',
+    "- delay : nombre de secondes d'attente avant l'apparition du message, entre 1.0 et 4.5, proportionnel à la longueur du message.",
+    "N'utilise que des émoticones Unicode standards, jamais de codes du type :smile:.",
+    "Un même personnage peut envoyer plusieurs messages à la suite."
+  ].join('\n');
+  const user = [
+    `Personnage 1 (sender 1) : ${nameOf(1)}.`,
+    `Personnage 2 (sender 2) : ${nameOf(2)}.`,
+    `Scénario, ton et langue : ${S.scenario || 'Conversation libre entre deux amis, en français.'}`,
+    `Émoticones : ${emojiRule}`,
+    `Écris exactement ${S.count} messages. Réponds uniquement avec le tableau JSON.`
+  ].join('\n');
+  return { system, user };
+}
+
+function parseDialogue(raw) {
+  let s = String(raw || '').trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+  let data;
+  try { data = JSON.parse(s); }
+  catch (e) {
+    const a = s.indexOf('['), b = s.lastIndexOf(']');
+    if (a < 0 || b <= a) throw new Error("La réponse de l'IA ne contient pas de tableau JSON.");
+    data = JSON.parse(s.slice(a, b + 1));
+  }
+  if (!Array.isArray(data) && data && typeof data === 'object') data = data.messages || data.dialogue || data.conversation || Object.values(data).find(Array.isArray);
+  if (!Array.isArray(data) || !data.length) throw new Error("La réponse de l'IA n'est pas une liste de messages.");
+  let lastTime = '12:00';
+  const out = data.filter(m => m && (m.text != null)).slice(0, 40).map(m => {
+    const sender = (parseInt(m.sender, 10) === 2 || /2/.test(String(m.sender))) ? 2 : 1;
+    const tm = /^(\d{1,2})[:hH](\d{2})/.exec(String(m.time || ''));
+    if (tm) lastTime = String(Math.min(23, +tm[1])).padStart(2, '0') + ':' + tm[2];
+    return { id: uid(), sender, text: String(m.text).trim(), time: lastTime, delay: Math.round(clamp(parseFloat(m.delay) || 2, 0.5, 8) * 10) / 10 };
+  }).filter(m => m.text);
+  if (!out.length) throw new Error("Aucun message exploitable dans la réponse de l'IA.");
+  return out;
+}
+
+class ApiError extends Error { constructor(status, detail) { super(detail); this.status = status; } }
+
+async function callApi() {
+  const p = S.provider, key = (S.keys[p] || '').trim(), model = (S.models[p] || '').trim();
+  if (!key) throw new ApiError(0, 'NOKEY');
+  const { system, user } = buildPrompts();
+  let url, opts;
+  if (p === 'gemini') {
+    url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model || 'gemini-2.5-flash')}:generateContent?key=${encodeURIComponent(key)}`;
+    opts = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{ role: 'user', parts: [{ text: user }] }],
+      generationConfig: { responseMimeType: 'application/json', temperature: 0.95 }
+    }) };
+  } else {
+    url = p === 'groq' ? 'https://api.groq.com/openai/v1/chat/completions' : p === 'grok' ? 'https://api.x.ai/v1/chat/completions' : (S.customUrl || '').trim();
+    if (!url) throw new ApiError(0, 'NOURL');
+    if (p === 'custom' && !model) throw new ApiError(0, 'NOMODEL');
+    opts = { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key }, body: JSON.stringify({
+      model: model || DEFAULTS.models[p],
+      messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+      temperature: 0.95
+    }) };
+  }
+  let res;
+  try { res = await fetch(url, opts); }
+  catch (e) { throw new ApiError(-1, e.message || 'réseau'); }
+  const bodyText = await res.text();
+  let json = null; try { json = JSON.parse(bodyText); } catch (e) { /* corps non JSON */ }
+  if (!res.ok) {
+    const detail = (json && (json.error && (json.error.message || json.error) || json.message)) || bodyText.slice(0, 300) || res.statusText;
+    throw new ApiError(res.status, typeof detail === 'string' ? detail : JSON.stringify(detail));
+  }
+  let content;
+  if (p === 'gemini') {
+    const cand = json && json.candidates && json.candidates[0];
+    content = cand && cand.content && cand.content.parts ? cand.content.parts.map(x => x.text || '').join('') : '';
+    if (!content) throw new Error("Gemini n'a renvoyé aucun texte" + (cand && cand.finishReason ? ' (motif : ' + cand.finishReason + ').' : (json && json.promptFeedback && json.promptFeedback.blockReason ? ' (demande bloquée : ' + json.promptFeedback.blockReason + ').' : '.')));
+  } else {
+    const ch = json && json.choices && json.choices[0];
+    content = ch && ch.message && ch.message.content;
+    if (Array.isArray(content)) content = content.map(x => x.text || '').join('');
+    if (!content) throw new Error("L'API n'a renvoyé aucun texte dans choices[0].message.content.");
+  }
+  return parseDialogue(content);
+}
+
+function explainError(e) {
+  if (e instanceof ApiError) {
+    const d = e.message;
+    if (d === 'NOKEY') return ['Clé API manquante', 'Saisissez votre clé API dans la section 1 avant de lancer la génération.'];
+    if (d === 'NOURL') return ['Endpoint manquant', "Indiquez l'URL de l'endpoint de votre API personnalisée (elle se termine en général par /chat/completions)."];
+    if (d === 'NOMODEL') return ['Modèle manquant', 'Indiquez le nom du modèle à utiliser avec votre API personnalisée.'];
+    if (e.status === -1) return ['Erreur réseau', "Impossible de joindre l'API. Vérifiez votre connexion et l'URL. Si tout semble correct, ce fournisseur refuse peut-être les appels faits directement depuis un navigateur (CORS). Détail : " + d];
+    if (e.status === 401 || e.status === 403 || (e.status === 400 && /api.?key|invalid.*key|permission/i.test(d))) return ['Clé API refusée', 'Le fournisseur a rejeté la clé (invalide, expirée ou sans accès à ce modèle). Détail : ' + d];
+    if (e.status === 429) return ['Quota atteint', 'Trop de requêtes ou quota épuisé chez le fournisseur. Patientez un moment ou vérifiez votre forfait. Détail : ' + d];
+    if (e.status === 404) return ['Modèle ou adresse introuvable', "Vérifiez le nom du modèle et l'URL de l'endpoint. Détail : " + d];
+    if (e.status >= 500) return ['Le service IA est indisponible', 'Le fournisseur a renvoyé une erreur ' + e.status + '. Réessayez dans quelques instants. Détail : ' + d];
+    return ['Erreur API (' + e.status + ')', d];
+  }
+  return ['Réponse inexploitable', (e && e.message ? e.message : String(e)) + ' Relancez la génération.'];
+}
+
+let generating = false;
+$('genBtn').onclick = async () => {
+  if (generating || exporting) return;
+  if (S.messages.length && !confirm('Remplacer la conversation actuelle par un nouveau dialogue généré ?')) return;
+  hideAlert();
+  generating = true;
+  const btn = $('genBtn'), old = btn.innerHTML;
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Génération en cours…';
+  try {
+    S.messages = await callApi();
+    t = 0; renderEditor(); invalidate(); save();
+    playing = true;
+  } catch (e) {
+    console.error(e);
+    const [title, msg] = explainError(e); showAlert(title, msg);
+  } finally { generating = false; btn.disabled = false; btn.innerHTML = old; }
+};
+
+/* ============================================================
+   EXPORT VIDEO
+   ============================================================ */
+let exporting = false, recorder = null, exportCancelled = false, exportMime = '';
+let lastUrl = null;
+
+function pickMime(forceWebm) {
+  if (typeof MediaRecorder === 'undefined') return '';
+  const mp4 = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=avc1', 'video/mp4'];
+  const webm = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+  const list = forceWebm ? webm.concat(mp4) : mp4.concat(webm);
+  return list.find(m => MediaRecorder.isTypeSupported(m)) || '';
+}
+function expUI(pct, msg) { $('expBox').classList.remove('hidden'); if (pct != null) $('expBar').style.width = clamp(pct, 0, 100) + '%'; if (msg != null) $('expMsg').textContent = msg; }
+function fileBase() {
+  const clean = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'perso';
+  return 'conversation_' + clean(S.p1.name) + '_' + clean(S.p2.name);
+}
+function offerDownload(blob, ext, note) {
+  if (lastUrl) URL.revokeObjectURL(lastUrl);
+  lastUrl = URL.createObjectURL(blob);
+  const name = fileBase() + '.' + ext;
+  const a = document.createElement('a'); a.href = lastUrl; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  const box = $('expResult'); box.classList.remove('hidden'); box.innerHTML = '';
+  const p = document.createElement('div');
+  p.className = ext === 'mp4' ? 'text-[#7fd1b9]' : 'text-[#e9c46a]';
+  p.textContent = note + ' (' + (blob.size / 1048576).toFixed(1) + ' Mo). ';
+  const l = document.createElement('a'); l.href = lastUrl; l.download = name; l.className = 'underline font-semibold'; l.textContent = 'Télécharger à nouveau ' + name;
+  p.appendChild(l); box.appendChild(p);
+}
+function setExportLock(on) {
+  exporting = on;
+  $('exportBtn').disabled = on; $('cancelExport').classList.toggle('hidden', !on);
+  ['playBtn', 'pauseBtn', 'restartBtn', 'seek', 'format', 'genBtn'].forEach(id => { $(id).disabled = on; });
+}
+
+$('exportBtn').onclick = () => {
+  if (exporting || generating) return;
+  if (!S.messages.length) { expUI(0, 'Ajoutez au moins un message avant d\'exporter.'); return; }
+  if (!canvas.captureStream || typeof MediaRecorder === 'undefined') { expUI(0, "Ce navigateur ne permet pas l'enregistrement du canvas. Utilisez une version récente de Chrome, Edge ou Firefox."); return; }
+  exportMime = pickMime($('encMode').value === 'ffmpeg');
+  if (!exportMime) { expUI(0, "Aucun format d'enregistrement vidéo n'est disponible dans ce navigateur."); return; }
+  $('expResult').classList.add('hidden');
+  exportCancelled = false;
+  setExportLock(true);
+  playing = false; t = 0; computeLayout(); draw();
+  const stream = canvas.captureStream(30);
+  const chunks = [];
+  try { recorder = new MediaRecorder(stream, { mimeType: exportMime, videoBitsPerSecond: parseInt($('bitrate').value, 10) }); }
+  catch (e) { setExportLock(false); expUI(0, "L'enregistreur vidéo n'a pas pu démarrer : " + e.message); return; }
+  recorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  recorder.onerror = e => { exportCancelled = true; expUI(0, "Erreur pendant l'enregistrement : " + ((e.error && e.error.message) || 'inconnue')); try { recorder.stop(); } catch (x) {} };
+  recorder.onstop = async () => {
+    stream.getTracks().forEach(tr => tr.stop());
+    playing = false;
+    if (exportCancelled) { setExportLock(false); expUI(0, 'Export annulé.'); return; }
+    const blob = new Blob(chunks, { type: exportMime.split(';')[0] });
+    try {
+      if (exportMime.startsWith('video/mp4')) { expUI(100, 'Terminé.'); offerDownload(blob, 'mp4', 'Vidéo MP4 prête'); }
+      else {
+        try {
+          const mp4 = await convertToMp4(blob);
+          expUI(100, 'Terminé.'); offerDownload(mp4, 'mp4', 'Vidéo MP4 prête');
+        } catch (e) {
+          console.error(e);
+          expUI(100, 'La conversion MP4 a échoué (' + (e.message || e) + ').');
+          offerDownload(blob, 'webm', 'Vidéo fournie en WebM, lisible et convertible dans la plupart des logiciels de montage');
+        }
+      }
+    } finally { setExportLock(false); dirty = true; }
+  };
+  recorder.start();
+  expUI(0, 'Enregistrement en temps réel…');
+  setTimeout(() => { if (exporting && !exportCancelled) playing = true; }, 200);
+};
+$('cancelExport').onclick = () => { if (!exporting) return; exportCancelled = true; playing = false; if (recorder && recorder.state !== 'inactive') recorder.stop(); else { setExportLock(false); expUI(0, 'Export annulé.'); } };
+
+function onPlaybackEnd() {
+  if (exporting && recorder && recorder.state === 'recording') {
+    setTimeout(() => { if (recorder && recorder.state === 'recording') recorder.stop(); }, 350);
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (exporting && document.hidden && recorder && recorder.state === 'recording') expUI(null, "Attention : l'onglet n'est plus visible, l'animation se fige pendant l'enregistrement. Revenez sur cet onglet.");
+});
+
+/* ---- FFmpeg.wasm (chargé seulement si nécessaire) ---- */
+let ffmpeg = null;
+const FF_LIB = 'https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/umd';
+const FF_CORE = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist';
+async function blobURL(url, type) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error('téléchargement impossible : ' + url);
+  return URL.createObjectURL(new Blob([await r.arrayBuffer()], { type }));
+}
+function loadScript(src) {
+  return new Promise((ok, ko) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => ko(new Error('chargement impossible : ' + src)); document.head.appendChild(s); });
+}
+async function getFFmpeg() {
+  if (ffmpeg) return ffmpeg;
+  expUI(0, 'Téléchargement de FFmpeg.wasm (environ 30 Mo, une seule fois)…');
+  if (!window.FFmpegWASM) await loadScript(FF_LIB + '/ffmpeg.js');
+  const workerURL = await blobURL(FF_LIB + '/814.ffmpeg.js', 'text/javascript');
+  const wasmP = blobURL(FF_CORE + '/umd/ffmpeg-core.wasm', 'application/wasm');
+  // Worker lancé en mode module : cœur ESM d'abord, cœur UMD en secours.
+  let lastErr = null;
+  for (const flavor of ['esm', 'umd']) {
+    const inst = new window.FFmpegWASM.FFmpeg();
+    try {
+      await inst.load({
+        classWorkerURL: workerURL,
+        coreURL: await blobURL(FF_CORE + '/' + flavor + '/ffmpeg-core.js', 'text/javascript'),
+        wasmURL: await wasmP
+      });
+      ffmpeg = inst; return ffmpeg;
+    } catch (e) { lastErr = e; try { inst.terminate(); } catch (x) {} }
+  }
+  throw lastErr || new Error('FFmpeg.wasm indisponible');
+}
+async function convertToMp4(webmBlob) {
+  const ff = await getFFmpeg();
+  const dur = Math.max(1, total);
+  const onLog = ({ message }) => {
+    const m = /time=(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(message || '');
+    if (m) { const s = (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]); expUI(s / dur * 100, 'Conversion en MP4 : ' + Math.min(100, Math.round(s / dur * 100)) + ' %'); }
+  };
+  ff.on('log', onLog);
+  expUI(0, 'Conversion en MP4 (H.264)… cette étape peut prendre quelques minutes.');
+  try {
+    await ff.writeFile('in.webm', new Uint8Array(await webmBlob.arrayBuffer()));
+    const code = await ff.exec(['-i', 'in.webm', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '20', '-pix_fmt', 'yuv420p', '-r', '30', '-an', '-movflags', '+faststart', 'out.mp4']);
+    if (code !== 0) throw new Error('FFmpeg a renvoyé le code ' + code);
+    const data = await ff.readFile('out.mp4');
+    return new Blob([data.buffer], { type: 'video/mp4' });
+  } finally {
+    ff.off('log', onLog);
+    try { await ff.deleteFile('in.webm'); } catch (e) {}
+    try { await ff.deleteFile('out.mp4'); } catch (e) {}
+  }
+}
+
+/* ============================================================
+   DEMARRAGE
+   ============================================================ */
+$('playBtn').onclick = play;
+$('pauseBtn').onclick = pause;
+$('restartBtn').onclick = restart;
+$('seek').addEventListener('input', e => { if (exporting) return; seeking = true; playing = false; if (!L) computeLayout(); t = e.target.value / 1000 * total; dirty = true; });
+$('seek').addEventListener('change', () => { seeking = false; });
+
+initForms();
+applyFormat();
+renderEditor();
+renderEmoji();
+computeLayout();
+t = total;            // affiche la conversation complète au chargement
+dirty = true;
+requestAnimationFrame(loop);
+
+// Accès de test et de débogage
+window.__studio = { S, draw, computeLayout, parseDialogue, get total() { return total; }, setTime(v) { t = v; dirty = true; } };
+})();
+</script>
+</body>
+</html>
