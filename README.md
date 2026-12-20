@@ -1,6 +1,6 @@
 # Studio Tchat
 
-Un simulateur de messagerie, avec des bulles au style WhatsApp, pour créer des vidéos de conversations.
+Un simulateur de faux WhatsApp, qui génère grâce à une clé API le dialogue entre deux personnes, pour créer des vidéos de conversations.
 
 ## Télécharger
 
